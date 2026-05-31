@@ -1,0 +1,43 @@
+{
+  "expo": {
+    "name": "ShareLove",
+    "slug": "sharelove",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "scheme": "sharelove",
+    "userInterfaceStyle": "automatic",
+    "newArchEnabled": true,
+    "splash": {
+      "backgroundColor": "#ffffff"
+    },
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.sharelove.app"
+    },
+    "android": {
+      "package": "com.sharelove.app"
+    },
+    "plugins": [
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "프로필 사진 선택을 위해 사진 접근 권한이 필요합니다."
+        }
+      ],
+      "expo-asset",
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "근처의 잘 맞는 상대를 찾기 위해 위치 권한이 필요합니다.",
+          "locationAlwaysAndWhenInUsePermission": "백그라운드에서도 근처의 인연을 찾기 위해 위치 권한이 필요합니다.",
+          "isAndroidBackgroundLocationEnabled": true,
+          "isAndroidForegroundServiceEnabled": true
+        }
+      ],
+      "expo-font"
+    ],
+    "extra": {
+      "note": "지도/Geofencing·날씨 키는 매칭 트리거(Step 4/5)·장소추천(Step 7)에서 추가"
+    }
+  }
+}

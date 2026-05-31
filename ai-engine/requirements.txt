@@ -1,0 +1,15 @@
+# ── ai-engine (FastAPI 매칭 엔진) 런타임 의존성 ──
+fastapi==0.115.6
+uvicorn[standard]==0.34.0
+pydantic==2.10.4
+pydantic-settings==2.7.0
+numpy==2.2.1
+python-dotenv==1.0.1
+
+# ── 테스트 ──
+pytest==8.3.4
+httpx==0.28.1            # FastAPI TestClient 의존
+
+# ── Phase 2 (벡터 유사도 고도화 / 임베딩) — MVP 에선 미사용 ──
+# scikit-learn==1.6.0
+# sentence-transformers==3.3.1
