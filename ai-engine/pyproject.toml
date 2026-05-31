@@ -1,0 +1,9 @@
+[project]
+name = "sharelove-ai-engine"
+version = "0.1.0"
+description = "ShareLove AI 매칭 엔진 (FastAPI)"
+requires-python = ">=3.11"
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
