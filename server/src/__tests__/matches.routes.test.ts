@@ -10,14 +10,34 @@ jest.mock('../services/matchService', () => ({
   expireStaleMatches: jest.fn(),
   resolveStatus: jest.fn(),
   toMatchStateView: jest.fn(),
+  leaveMatch: jest.fn(),
+  hasCurrentAiConsentForMatch: jest.fn(),
+}));
+jest.mock('../services/chatService', () => ({
+  createMessage: jest.fn(),
+  listMessages: jest.fn(),
+}));
+jest.mock('../services/notificationService', () => ({
+  notifyUser: jest.fn(),
 }));
 
 import * as matchService from '../services/matchService';
+import * as chatService from '../services/chatService';
+import { notifyUser } from '../services/notificationService';
 import { createApp } from '../app';
 import { signAccessToken } from '../utils/jwt';
 
 const mockedRespond = matchService.respond as jest.MockedFunction<typeof matchService.respond>;
 const mockedList = matchService.listMyMatches as jest.MockedFunction<typeof matchService.listMyMatches>;
+const mockedLeave = matchService.leaveMatch as jest.MockedFunction<typeof matchService.leaveMatch>;
+const mockedGetMatch = matchService.getMatch as jest.MockedFunction<typeof matchService.getMatch>;
+const mockedCreateMessage = chatService.createMessage as jest.MockedFunction<
+  typeof chatService.createMessage
+>;
+const mockedListMessages = chatService.listMessages as jest.MockedFunction<
+  typeof chatService.listMessages
+>;
+const mockedNotifyUser = notifyUser as jest.MockedFunction<typeof notifyUser>;
 
 const app = createApp();
 const token = signAccessToken({ sub: 'u1', tier: 'free' });
@@ -61,5 +81,80 @@ describe('GET /api/matches', () => {
     expect(res.status).toBe(200);
     expect(res.body.data).toHaveLength(1);
     expect(mockedList).toHaveBeenCalledWith('u1');
+  });
+});
+
+describe('POST /api/matches/:id/leave', () => {
+  it('채팅방 나가기 성공 시 200 반환', async () => {
+    mockedLeave.mockResolvedValue(undefined);
+    const res = await request(app).post('/api/matches/m1/leave').set(auth);
+    expect(res.status).toBe(200);
+    expect(res.body.data.success).toBe(true);
+    expect(mockedLeave).toHaveBeenCalledWith('u1', 'm1');
+  });
+
+  it('인증 토큰 없으면 401', async () => {
+    const res = await request(app).post('/api/matches/m1/leave');
+    expect(res.status).toBe(401);
+  });
+});
+
+describe('chat routes', () => {
+  const matchedView: MatchStateView = {
+    ...view,
+    status: 'matched',
+    revealedProfile: {
+      userId: 'u2',
+      name: '상대',
+      profileImageUrl: null,
+      commonTags: ['food:파스타'],
+    },
+  };
+
+  it('성사된 매칭에 메시지를 저장한다', async () => {
+    mockedGetMatch.mockResolvedValue(matchedView);
+    mockedNotifyUser.mockResolvedValue();
+    mockedCreateMessage.mockResolvedValue({
+      id: 'message-1',
+      senderId: 'u1',
+      text: '안녕하세요',
+      timestamp: 1000,
+      type: 'text',
+    });
+
+    const res = await request(app)
+      .post('/api/matches/m1/messages')
+      .set(auth)
+      .send({ text: '  안녕하세요  ' });
+
+    expect(res.status).toBe(200);
+    expect(mockedCreateMessage).toHaveBeenCalledWith('m1', 'u1', '안녕하세요');
+    expect(mockedNotifyUser).toHaveBeenCalledWith('u2', {
+      title: 'ShareLove',
+      body: '새 메시지가 도착했어요.',
+      data: { matchId: 'm1', type: 'chat_message' },
+    });
+  });
+
+  it('성사되지 않은 매칭의 채팅을 거부한다', async () => {
+    mockedGetMatch.mockResolvedValue(view);
+
+    const res = await request(app)
+      .post('/api/matches/m1/messages')
+      .set(auth)
+      .send({ text: '안녕하세요' });
+
+    expect(res.status).toBe(403);
+    expect(res.body.error.code).toBe('CHAT_NOT_AVAILABLE');
+  });
+
+  it('증분 조회 timestamp를 채팅 서비스에 전달한다', async () => {
+    mockedGetMatch.mockResolvedValue(matchedView);
+    mockedListMessages.mockResolvedValue([]);
+
+    const res = await request(app).get('/api/matches/m1/messages?after=1234').set(auth);
+
+    expect(res.status).toBe(200);
+    expect(mockedListMessages).toHaveBeenCalledWith('m1', 1234);
   });
 });

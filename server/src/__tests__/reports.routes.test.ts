@@ -35,4 +35,13 @@ describe('POST /api/reports', () => {
     const res = await request(app).post('/api/reports').send({ reportedUserId: 'u2', reason: 'x' });
     expect(res.status).toBe(401);
   });
+
+  it('공백뿐인 신고 사유는 거부한다', async () => {
+    const res = await request(app)
+      .post('/api/reports')
+      .set(auth)
+      .send({ reportedUserId: 'u2', reason: '   ' });
+    expect(res.status).toBe(400);
+    expect(mockedCreate).not.toHaveBeenCalled();
+  });
 });

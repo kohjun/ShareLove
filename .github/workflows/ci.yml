@@ -1,0 +1,52 @@
+name: ci
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install server dependencies
+        run: npm ci
+
+      - name: Generate Prisma client
+        run: npm run prisma:generate -w @sharelove/server
+
+      - name: Install app dependencies
+        run: npm ci --prefix app
+
+      - name: Build and test TypeScript
+        run: npm run verify
+
+      - name: Reject high severity server dependency vulnerabilities
+        run: npm audit --omit=dev --audit-level=high
+
+      - name: Reject high severity app dependency vulnerabilities
+        working-directory: app
+        run: npm audit --omit=dev --audit-level=high
+
+      - name: Validate Expo project
+        working-directory: app
+        run: npx expo-doctor
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install AI engine dependencies
+        run: pip install -r ai-engine/requirements.txt
+
+      - name: Test AI engine
+        working-directory: ai-engine
+        run: pytest

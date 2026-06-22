@@ -1,21 +1,40 @@
-import { signAccessToken, verifyToken } from '../utils/jwt';
+import { signAccessToken, signRefreshToken, verifyToken } from '../utils/jwt';
 import { AppError } from '../middleware/errorHandler';
 
 describe('jwt', () => {
-  it('서명 후 검증하면 동일 페이로드를 돌려준다', () => {
+  it('returns the signed payload', () => {
     const token = signAccessToken({ sub: 'u1', tier: 'premium' });
     const payload = verifyToken(token);
-    expect(payload.sub).toBe('u1');
-    expect(payload.tier).toBe('premium');
+    expect(payload).toMatchObject({ sub: 'u1', tier: 'premium', type: 'access' });
   });
 
-  it('변조된 토큰은 401 AppError', () => {
+  it('rejects a tampered token', () => {
     const token = signAccessToken({ sub: 'u1', tier: 'free' });
     const tampered = `${token.slice(0, -2)}xx`;
     expect(() => verifyToken(tampered)).toThrow(AppError);
   });
 
-  it('형식이 아닌 토큰은 거부된다', () => {
-    expect(() => verifyToken('not-a-token')).toThrow('유효하지 않거나');
+  it('rejects an invalid token format', () => {
+    expect(() => verifyToken('not-a-token')).toThrow(AppError);
+  });
+
+  it('allows VIP access tokens', () => {
+    const token = signAccessToken({ sub: 'vip-user', tier: 'vip' });
+    expect(verifyToken(token)).toMatchObject({
+      sub: 'vip-user',
+      tier: 'vip',
+      type: 'access',
+    });
+  });
+
+  it('does not accept an access token as a refresh token', () => {
+    const token = signAccessToken({ sub: 'u1', tier: 'free' });
+    expect(() => verifyToken(token, 'refresh')).toThrow(AppError);
+  });
+
+  it('only accepts a refresh token for refresh verification', () => {
+    const token = signRefreshToken({ sub: 'u1', tier: 'premium' });
+    expect(verifyToken(token, 'refresh').type).toBe('refresh');
+    expect(() => verifyToken(token)).toThrow(AppError);
   });
 });

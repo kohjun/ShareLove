@@ -14,8 +14,8 @@ describe('ruleBasedTopics', () => {
 });
 
 describe('generateTopics', () => {
-  it('Claude 미설정 시 규칙 기반과 동일하게 3개 반환', async () => {
-    const topics = await generateTopics(['food:파스타']);
+  it('외부 AI 동의가 없으면 규칙 기반으로 3개를 반환', async () => {
+    const topics = await generateTopics(['food:파스타'], false);
     expect(topics).toHaveLength(3);
     expect(topics[0]).toContain('파스타');
   });

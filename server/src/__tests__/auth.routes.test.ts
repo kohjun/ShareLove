@@ -25,6 +25,7 @@ const session: AuthSession = {
     profileImageUrl: null,
     subscriptionTier: 'free',
     onboarded: false,
+    aiConsentVersion: null,
   },
   isNewUser: true,
 };
@@ -33,12 +34,16 @@ describe('POST /api/auth/verify', () => {
   it('idToken 을 검증하고 세션을 반환한다', async () => {
     mockedVerify.mockResolvedValue(session);
 
-    const res = await request(app).post('/api/auth/verify').send({ idToken: 'fb-id-token' });
+    const res = await request(app).post('/api/auth/verify').send({
+      idToken: 'fb-id-token',
+      legalConsent: true,
+      legalVersion: '2026-06-14',
+    });
 
     expect(res.status).toBe(200);
     expect(res.body.ok).toBe(true);
     expect(res.body.data.isNewUser).toBe(true);
-    expect(mockedVerify).toHaveBeenCalledWith('fb-id-token');
+    expect(mockedVerify).toHaveBeenCalledWith('fb-id-token', '2026-06-14');
   });
 
   it('idToken 누락 시 400 VALIDATION_ERROR', async () => {
