@@ -11,6 +11,13 @@ import {
 import type { UserPublic } from '@sharelove/shared';
 
 import { api } from '../api/endpoints';
+import { setUnauthorizedHandler } from '../api/client';
+import { stopLocationTracking } from '../services/locationTracking';
+import {
+  stopPushListener,
+  unregisterForPushAsync,
+} from '../services/notifications';
+import { clearPurchaseIdentity } from '../services/purchases';
 import { clearTokens, getAccessToken, getRefreshToken, saveTokens } from '../storage/tokenStore';
 
 type Status = 'loading' | 'signedOut' | 'signedIn';
@@ -37,24 +44,39 @@ export function AuthProvider({ children }: { children: ReactNode }): JSX.Element
   useEffect(() => {
     let active = true;
     void (async () => {
-      const [access, refresh] = await Promise.all([getAccessToken(), getRefreshToken()]);
-      if (access === null && refresh === null) {
-        if (active) setStatus('signedOut');
-        return;
-      }
-      const res = await api.getMe();
-      if (!active) return;
-      if (res.ok) {
-        setUserState(res.data);
-        setStatus('signedIn');
-      } else {
+      try {
+        const [access, refresh] = await Promise.all([getAccessToken(), getRefreshToken()]);
+        if (access === null && refresh === null) {
+          if (active) setStatus('signedOut');
+          return;
+        }
+        const res = await api.getMe();
+        if (!active) return;
+        if (res.ok) {
+          setUserState(res.data);
+          setStatus('signedIn');
+          return;
+        }
         await clearTokens();
-        setStatus('signedOut');
+      } catch {
+        await clearTokens();
       }
+      if (active) setStatus('signedOut');
     })();
     return () => {
       active = false;
     };
+  }, []);
+
+  useEffect(() => {
+    setUnauthorizedHandler(() => {
+      void stopLocationTracking();
+      stopPushListener();
+      void clearPurchaseIdentity();
+      setUserState(null);
+      setStatus('signedOut');
+    });
+    return () => setUnauthorizedHandler(null);
   }, []);
 
   const value = useMemo<AuthState>(() => {
@@ -68,6 +90,9 @@ export function AuthProvider({ children }: { children: ReactNode }): JSX.Element
     };
 
     const signOut = async (): Promise<void> => {
+      await stopLocationTracking();
+      await unregisterForPushAsync();
+      await clearPurchaseIdentity();
       await clearTokens();
       setUserState(null);
       setStatus('signedOut');

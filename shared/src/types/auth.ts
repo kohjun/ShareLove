@@ -7,6 +7,8 @@ import type { UserPublic } from './onboarding';
 /** 클라이언트가 Firebase 전화 인증 후 받은 ID 토큰을 서버로 전달 */
 export interface VerifyPhoneRequest {
   idToken: string;
+  legalConsent: true;
+  legalVersion: string;
 }
 
 export interface RefreshRequest {
@@ -23,6 +25,7 @@ export interface JwtPayload {
   /** user id */
   sub: string;
   tier: SubscriptionTier;
+  type: 'access' | 'refresh';
 }
 
 /** 인증 성공 시 클라이언트로 반환 */

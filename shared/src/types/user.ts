@@ -2,7 +2,7 @@
 
 export type Gender = 'male' | 'female' | 'other';
 
-export type SubscriptionTier = 'free' | 'premium';
+export type SubscriptionTier = 'free' | 'premium' | 'vip';
 
 /** 취향 태그 카테고리 (멀티 선택) */
 export type TagCategory = 'food' | 'hobby' | 'lifestyle' | 'mbti';
@@ -40,6 +40,15 @@ export interface UserPreferences {
   ageMax: number;
 }
 
+export interface BlockedUserView {
+  id: string;
+  name: string;
+  profileImageUrl: string | null;
+  blockedAt: string;
+}
+
+export type ProfileTagGroups = Partial<Record<TagCategory, string[]>>;
+
 /**
  * 알림 시 노출되는 익명 프로필 힌트.
  * 이름/얼굴은 절대 포함하지 않는다 (Context: 상대방 이름/얼굴 미노출).
@@ -49,4 +58,7 @@ export interface ProfileHint {
   commonTags: string[];
   /** 선택적 나이대 밴드 (예: "20대 후반") — 정확한 나이 비노출 */
   ageBand?: string;
+  region?: string;
+  tagsByCategory?: ProfileTagGroups;
+  conversationStarters?: string[];
 }

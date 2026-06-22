@@ -7,7 +7,7 @@ function emit(level: LogLevel, message: string, meta?: Record<string, unknown>):
     level,
     message,
     ...(meta ?? {}),
-    // 테스트 결정성을 위해 호출부에서 timestamp 를 넘기지 않는 한 생략
+    timestamp: new Date().toISOString(),
   };
   const serialized = JSON.stringify(line);
   if (level === 'error') {

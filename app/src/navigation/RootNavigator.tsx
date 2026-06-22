@@ -11,6 +11,7 @@ import { BasicInfoScreen } from '../screens/onboarding/BasicInfoScreen';
 import { TagsScreen } from '../screens/onboarding/TagsScreen';
 import { PhotoScreen } from '../screens/onboarding/PhotoScreen';
 import { PreferencesScreen } from '../screens/onboarding/PreferencesScreen';
+import { SubscriptionScreen } from '../screens/onboarding/SubscriptionScreen';
 import { MainTabs } from './MainTabs';
 import { colors } from '../theme/theme';
 import type { AuthStackParamList, OnboardingStackParamList } from './types';
@@ -53,6 +54,7 @@ export function RootNavigator(): JSX.Element {
           <OnboardingStack.Screen name="Tags" component={TagsScreen} options={{ title: '취향 태그' }} />
           <OnboardingStack.Screen name="Photo" component={PhotoScreen} options={{ title: '프로필 사진' }} />
           <OnboardingStack.Screen name="Preferences" component={PreferencesScreen} options={{ title: '매칭 조건' }} />
+          <OnboardingStack.Screen name="Subscription" component={SubscriptionScreen} options={{ title: '멤버십 선택' }} />
         </OnboardingStack.Navigator>
       ) : (
         <MainTabs />
