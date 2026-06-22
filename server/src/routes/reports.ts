@@ -14,8 +14,8 @@ export const reportsRouter = Router();
 reportsRouter.use(requireAuth);
 
 const schema = z.object({
-  reportedUserId: z.string().min(1),
-  reason: z.string().min(1).max(500),
+  reportedUserId: z.string().min(1).max(191),
+  reason: z.string().trim().min(1).max(500),
 });
 
 reportsRouter.post(

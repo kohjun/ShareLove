@@ -41,7 +41,7 @@ export async function getStats(now: Date = new Date()): Promise<AdminStats> {
 
   const [totalUsers, premiumUsers, grouped, notificationsToday, pendingReports] = await Promise.all([
     prisma.user.count(),
-    prisma.user.count({ where: { subscriptionTier: 'premium' } }),
+    prisma.user.count({ where: { subscriptionTier: { in: ['premium', 'vip'] } } }),
     prisma.matchRequest.groupBy({ by: ['status'], _count: { _all: true } }),
     prisma.matchRequest.count({ where: { notifiedAt: { gte: startOfDay } } }),
     prisma.report.count({ where: { status: 'pending' } }),
@@ -73,5 +73,30 @@ export async function listReports(): Promise<ReportView[]> {
 }
 
 export async function resolveReport(id: string, status: ReportStatus): Promise<void> {
+  if (status === 'actioned') {
+    const report = await prisma.report.findUniqueOrThrow({
+      where: { id },
+      select: { reportedId: true },
+    });
+    if (report.reportedId === null) {
+      await prisma.report.update({ where: { id }, data: { status } });
+      return;
+    }
+    await prisma.$transaction([
+      prisma.report.update({ where: { id }, data: { status } }),
+      prisma.user.update({
+        where: { id: report.reportedId },
+        data: { suspendedAt: new Date() },
+      }),
+      prisma.matchRequest.updateMany({
+        where: {
+          status: { in: ['pending', 'matched'] },
+          OR: [{ userAId: report.reportedId }, { userBId: report.reportedId }],
+        },
+        data: { status: 'expired' },
+      }),
+    ]);
+    return;
+  }
   await prisma.report.update({ where: { id }, data: { status } });
 }

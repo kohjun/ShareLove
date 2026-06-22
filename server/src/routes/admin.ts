@@ -10,6 +10,7 @@ import { AppError } from '../middleware/errorHandler';
 import { parseBody } from '../utils/validation';
 import { runMatchingRound } from '../services/matchingService';
 import { getStats, listReports, resolveReport } from '../services/adminStatsService';
+import { secretsEqual } from '../utils/secrets';
 
 export const adminRouter = Router();
 
@@ -17,7 +18,7 @@ adminRouter.use((req, _res, next) => {
   if (env.ADMIN_API_TOKEN === undefined) {
     throw new AppError(404, 'NOT_FOUND', '관리자 API가 비활성화되어 있습니다.');
   }
-  if (req.header('x-admin-token') !== env.ADMIN_API_TOKEN) {
+  if (!secretsEqual(req.header('x-admin-token'), env.ADMIN_API_TOKEN)) {
     throw new AppError(401, 'UNAUTHORIZED', '관리자 토큰이 올바르지 않습니다.');
   }
   next();

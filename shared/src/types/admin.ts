@@ -29,7 +29,8 @@ export interface ReportInput {
 
 export interface ReportView {
   id: string;
-  reportedId: string;
+  /** 신고 대상이 탈퇴한 경우 null */
+  reportedId: string | null;
   reason: string;
   status: ReportStatus;
   createdAt: string;

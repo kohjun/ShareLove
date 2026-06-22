@@ -44,7 +44,7 @@ export const DASHBOARD_HTML = `<!doctype html>
 </div>
 <script>
   var tokenInput = document.getElementById('token');
-  tokenInput.value = localStorage.getItem('sl_admin_token') || '';
+  tokenInput.value = sessionStorage.getItem('sl_admin_token') || '';
 
   function api(path, opts) {
     opts = opts || {};
@@ -57,7 +57,7 @@ export const DASHBOARD_HTML = `<!doctype html>
   function esc(s) { return String(s).replace(/[&<>]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]; }); }
 
   function load() {
-    localStorage.setItem('sl_admin_token', tokenInput.value);
+    sessionStorage.setItem('sl_admin_token', tokenInput.value);
     var msg = document.getElementById('msg'); msg.textContent = '';
     api('/stats').then(function (s) {
       if (!s.ok) { msg.textContent = '통계 로드 실패 (' + s.status + ') — 토큰을 확인하세요.'; return; }
@@ -78,7 +78,8 @@ export const DASHBOARD_HTML = `<!doctype html>
         var actions = x.status === 'pending'
           ? '<button class="ghost" data-id="' + x.id + '" data-status="reviewed">검토</button> <button data-id="' + x.id + '" data-status="actioned">조치</button>'
           : '';
-        return '<tr><td>' + esc(x.reportedId.slice(0, 8)) + '…</td><td>' + esc(x.reason) + '</td><td><span class="badge ' + x.status + '">' + x.status + '</span></td><td class="muted">' + new Date(x.createdAt).toLocaleString() + '</td><td>' + actions + '</td></tr>';
+        var reported = x.reportedId ? x.reportedId.slice(0, 8) + '…' : '삭제된 계정';
+        return '<tr><td>' + esc(reported) + '</td><td>' + esc(x.reason) + '</td><td><span class="badge ' + x.status + '">' + x.status + '</span></td><td class="muted">' + new Date(x.createdAt).toLocaleString() + '</td><td>' + actions + '</td></tr>';
       }).join('') || '<tr><td colspan="5" class="muted">신고 없음</td></tr>';
     });
   }
