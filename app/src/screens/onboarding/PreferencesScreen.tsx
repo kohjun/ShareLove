@@ -1,11 +1,13 @@
 // 화면 5 — 매칭 상대 조건. 저장 시 서버가 onboarded=true 계산 → 메인 자동 전환.
 
 import { useState } from 'react';
+import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import type { Gender } from '@sharelove/shared';
 
-import { api } from '../../api/endpoints';
 import { Caption, Chip, ChipRow, ErrorText, Field, PrimaryButton, Screen, Title } from '../../components/ui';
-import { useAuth } from '../../context/AuthContext';
+import type { OnboardingStackParamList } from '../../navigation/types';
+
+type Props = NativeStackScreenProps<OnboardingStackParamList, 'Preferences'>;
 
 const GENDERS: { value: Gender; label: string }[] = [
   { value: 'female', label: '여성' },
@@ -13,15 +15,13 @@ const GENDERS: { value: Gender; label: string }[] = [
   { value: 'other', label: '기타' },
 ];
 
-export function PreferencesScreen(): JSX.Element {
-  const { setUser } = useAuth();
+export function PreferencesScreen({ navigation }: Props): JSX.Element {
   const [targetGender, setTargetGender] = useState<Gender | null>(null);
   const [ageMin, setAgeMin] = useState('25');
   const [ageMax, setAgeMax] = useState('35');
-  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const onFinish = async (): Promise<void> => {
+  const onFinish = (): void => {
     if (targetGender === null) return;
     const min = Number(ageMin);
     const max = Number(ageMax);
@@ -29,16 +29,10 @@ export function PreferencesScreen(): JSX.Element {
       setError('나이 범위를 확인하세요 (18 이상, 최소 ≤ 최대).');
       return;
     }
-    setBusy(true);
     setError(null);
-    const res = await api.setPreferences({ targetGender, ageMin: min, ageMax: max });
-    setBusy(false);
-    if (!res.ok) {
-      setError(res.error.message);
-      return;
-    }
-    // onboarded=true → RootNavigator 가 메인 스택으로 자동 전환
-    setUser(res.data);
+    navigation.navigate('Subscription', {
+      preferencesData: { targetGender, ageMin: min, ageMax: max },
+    });
   };
 
   return (
@@ -62,7 +56,7 @@ export function PreferencesScreen(): JSX.Element {
       <Field label="최대 나이" value={ageMax} onChangeText={setAgeMax} keyboardType="number-pad" maxLength={3} />
 
       <ErrorText message={error} />
-      <PrimaryButton title="완료" onPress={onFinish} loading={busy} disabled={targetGender === null} />
+      <PrimaryButton title="다음" onPress={onFinish} disabled={targetGender === null} />
     </Screen>
   );
 }

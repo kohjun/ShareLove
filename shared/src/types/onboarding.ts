@@ -13,6 +13,8 @@ export interface UserPublic {
   profileImageUrl: string | null;
   subscriptionTier: SubscriptionTier;
   onboarded: boolean;
+  /** 현재 동의한 외부 AI 데이터 처리 고지 버전. 미동의/철회 시 null. */
+  aiConsentVersion: string | null;
 }
 
 /** 화면 2 — 기본 정보 입력 */
@@ -38,6 +40,17 @@ export interface SetPreferencesInput {
   targetGender: Gender;
   ageMin: number;
   ageMax: number;
+}
+
+/** 가입 후 프로필에서 조회·수정하는 관심사 및 매칭 조건 */
+export interface UserMatchSettings {
+  tags: TagSelection[];
+  preferences: SetPreferencesInput | null;
+}
+
+export interface UpdateMatchSettingsInput {
+  tags: TagSelection[];
+  preferences: SetPreferencesInput;
 }
 
 /** 화면 4 — 프로필 이미지 업로드 대상 (signed URL) */
