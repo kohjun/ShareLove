@@ -1,0 +1,16 @@
+.git
+.env
+**/.env
+node_modules
+app/node_modules
+**/dist
+**/*.tsbuildinfo
+**/.expo
+.qa
+app/android
+app/ios
+**/.pytest_cache
+**/__pycache__
+*.log
+app/google-services.json
+app/GoogleService-Info.plist

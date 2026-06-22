@@ -1,8 +1,8 @@
 {
   "name": "sharelove",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "private": true,
-  "description": "AI 기반 실시간 근거리 즉석 소개팅 플랫폼 (MVP)",
+  "description": "AI 기반 실시간 근거리 매칭 플랫폼",
   "workspaces": [
     "shared",
     "server"
@@ -11,6 +11,8 @@
     "build:shared": "npm run build -w @sharelove/shared",
     "build": "npm run build:shared && npm run build -w @sharelove/server",
     "typecheck": "npm run build:shared && npm run typecheck -w @sharelove/server",
+    "typecheck:app": "npm run typecheck --prefix app",
+    "verify": "npm run build && npm run typecheck:app && npm test",
     "dev": "concurrently -n shared,server -c blue,green \"npm:dev:shared\" \"npm:dev:server\"",
     "dev:shared": "tsc -w -p shared",
     "dev:server": "npm run dev -w @sharelove/server",
@@ -19,10 +21,14 @@
     "infra:down": "docker compose down"
   },
   "devDependencies": {
-    "concurrently": "^9.1.0",
+    "concurrently": "^10.0.3",
     "typescript": "^5.7.2"
   },
   "engines": {
-    "node": ">=20"
+    "node": ">=22"
+  },
+  "overrides": {
+    "shell-quote": "1.8.4",
+    "uuid": "11.1.1"
   }
 }

@@ -2,20 +2,35 @@
   "expo": {
     "name": "ShareLove",
     "slug": "sharelove",
-    "version": "0.1.0",
+    "version": "1.0.0",
+    "icon": "./assets/icon.png",
     "orientation": "portrait",
     "scheme": "sharelove",
     "userInterfaceStyle": "automatic",
-    "newArchEnabled": true,
     "splash": {
-      "backgroundColor": "#ffffff"
+      "backgroundColor": "#FF2D6F"
     },
     "ios": {
-      "supportsTablet": true,
-      "bundleIdentifier": "com.sharelove.app"
+      "supportsTablet": false,
+      "bundleIdentifier": "com.sharelove.app",
+      "buildNumber": "1",
+      "infoPlist": {
+        "ITSAppUsesNonExemptEncryption": false
+      }
     },
     "android": {
-      "package": "com.sharelove.app"
+      "package": "com.sharelove.app",
+      "versionCode": 1,
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/icon.png",
+        "backgroundColor": "#FF2D6F"
+      },
+      "permissions": [
+        "com.android.vending.BILLING"
+      ],
+      "blockedPermissions": [
+        "android.permission.RECORD_AUDIO"
+      ]
     },
     "plugins": [
       [
@@ -28,13 +43,34 @@
       [
         "expo-location",
         {
-          "locationWhenInUsePermission": "근처의 잘 맞는 상대를 찾기 위해 위치 권한이 필요합니다.",
-          "locationAlwaysAndWhenInUsePermission": "백그라운드에서도 근처의 인연을 찾기 위해 위치 권한이 필요합니다.",
-          "isAndroidBackgroundLocationEnabled": true,
-          "isAndroidForegroundServiceEnabled": true
+          "locationWhenInUsePermission": "앱을 사용하는 동안 근처의 잘 맞는 상대를 찾기 위해 위치 권한이 필요합니다."
         }
       ],
-      "expo-font"
+      "expo-font",
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/notification-icon.png",
+          "color": "#FF2D6F"
+        }
+      ],
+      "expo-secure-store",
+      "@react-native-firebase/app",
+      "@react-native-firebase/auth",
+      "@react-native-firebase/messaging",
+      [
+        "expo-build-properties",
+        {
+          "ios": {
+            "useFrameworks": "static",
+            "forceStaticLinking": [
+              "RNFBApp",
+              "RNFBAuth",
+              "RNFBMessaging"
+            ]
+          }
+        }
+      ]
     ],
     "extra": {
       "note": "지도/Geofencing·날씨 키는 매칭 트리거(Step 4/5)·장소추천(Step 7)에서 추가"

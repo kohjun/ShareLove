@@ -4,10 +4,16 @@
     "strict": true,
     "noUnusedLocals": true,
     "noUnusedParameters": true,
+    "jsx": "react-jsx",
     "baseUrl": ".",
     "paths": {
-      "@sharelove/shared": ["../shared/src/index.ts"]
+      "@sharelove/shared": [
+        "../shared/src/index.ts"
+      ]
     }
   },
-  "include": ["**/*.ts", "**/*.tsx", "expo-env.d.ts", ".expo/types/**/*.ts"]
+  "include": [
+    "**/*.ts",
+    "**/*.tsx"
+  ]
 }
