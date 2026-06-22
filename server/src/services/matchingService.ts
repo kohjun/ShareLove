@@ -7,15 +7,16 @@ import {
   type AiUserProfile,
   type Gender,
   type GeoPoint,
+  type CachedLocation,
+  type SubscriptionTier,
 } from '@sharelove/shared';
 
 import { logger } from '../config/logger';
 import { prisma } from '../config/prisma';
 import { redis } from '../config/redis';
-import { haversineMeters } from '../utils/geo';
+import { AppError } from '../middleware/errorHandler';
 import { ageFromBirthDate, isMutuallyEligible, pairKey } from '../utils/matching';
 import { scoreCompatibilityBatch, type CompatibilityPair } from './aiClient';
-import { getAllLocations } from './locationService';
 import { createMatchFromCandidate } from './matchService';
 
 export interface MatchCandidate {
@@ -34,8 +35,12 @@ interface ActiveUser {
   ageMin: number;
   ageMax: number;
   location: GeoPoint;
+  subscriptionTier: SubscriptionTier;
 }
 
+const GEO_KEY = 'user:locations:geo';
+const PREFIX = 'user:location:';
+const keyOf = (userId: string): string => `${PREFIX}${userId}`;
 const dedupKey = (idA: string, idB: string): string => `match:pair:${pairKey(idA, idB)}`;
 
 const toAiProfile = (u: ActiveUser): AiUserProfile => ({
@@ -44,67 +49,175 @@ const toAiProfile = (u: ActiveUser): AiUserProfile => ({
   behaviorVector: [], // MVP: 행동 벡터 미사용 → ai-engine 태그 폴백
 });
 
-/** 활성(위치 캐시 보유)·온보딩 완료 유저를 적격성 판단 가능한 형태로 로드 */
-async function loadActiveUsers(now: Date): Promise<ActiveUser[]> {
-  const locations = await getAllLocations();
-  if (locations.length < 2) return [];
-  const locById = new Map(locations.map((l) => [l.userId, l.location]));
+export async function runMatchingRound(now: Date = new Date()): Promise<MatchCandidate[]> {
+  const keys = await redis.zrange(GEO_KEY, 0, -1);
+  if (keys.length === 0) return [];
 
-  const users = await prisma.user.findMany({
-    where: { id: { in: [...locById.keys()] }, onboarded: true },
+  // 1) Load DB user profiles for active IDs in Redis
+  const dbUsers = await prisma.user.findMany({
+    where: { id: { in: keys }, onboarded: true, suspendedAt: null },
     include: { tags: true, preferences: true },
   });
 
-  const active: ActiveUser[] = [];
-  for (const u of users) {
-    const location = locById.get(u.id);
-    if (u.preferences === null || u.birthDate === null || u.gender === null) continue;
-    if (location === undefined) continue;
-    active.push({
-      id: u.id,
-      gender: u.gender,
-      age: ageFromBirthDate(u.birthDate, now),
-      tags: u.tags.map((t) => `${t.tagCategory}:${t.tagValue}`),
-      targetGender: u.preferences.targetGender,
-      ageMin: u.preferences.ageMin,
-      ageMax: u.preferences.ageMax,
-      location,
-    });
-  }
-  return active;
-}
+  if (dbUsers.length === 0) return [];
 
-export async function runMatchingRound(now: Date = new Date()): Promise<MatchCandidate[]> {
-  const active = await loadActiveUsers(now);
-  if (active.length < 2) return [];
+  // Free users can only have one pending or matched request at a time.
+  const activeMatches = await prisma.matchRequest.findMany({
+    where: {
+      status: { in: ['pending', 'matched'] },
+      OR: [
+        { userAId: { in: keys } },
+        { userBId: { in: keys } },
+      ],
+    },
+    select: {
+      userAId: true,
+      userBId: true,
+    },
+  });
+  const activeLimitedUserIds = new Set<string>();
+  activeMatches.forEach((m) => {
+    activeLimitedUserIds.add(m.userAId);
+    activeLimitedUserIds.add(m.userBId);
+  });
 
-  // 근접 + 상호 선호 + 미락(未lock) 쌍 수집
-  const pairs: Array<{ a: ActiveUser; b: ActiveUser }> = [];
-  for (let i = 0; i < active.length; i += 1) {
-    for (let j = i + 1; j < active.length; j += 1) {
-      const a = active[i];
-      const b = active[j];
-      if (haversineMeters(a.location, b.location) > MATCH_RADIUS_METERS) continue;
-      if (!isMutuallyEligible(a, b)) continue;
-      const locked = await redis.exists(dedupKey(a.id, b.id));
-      if (locked === 1) continue;
-      pairs.push({ a, b });
+  const blocks = await prisma.block.findMany({
+    where: {
+      blockerId: { in: keys },
+      blockedId: { in: keys },
+    },
+    select: { blockerId: true, blockedId: true },
+  });
+  const blockedPairs = new Set(blocks.map((b) => pairKey(b.blockerId, b.blockedId)));
+
+  // 2) Fetch locations for these DB users from Redis and prune expired ones
+  const locPipeline = redis.pipeline();
+  dbUsers.forEach((u) => locPipeline.get(keyOf(u.id)));
+  const locStrings = await locPipeline.exec();
+
+  const activeUsersMap = new Map<string, GeoPoint>();
+  const usersMap = new Map<string, ActiveUser>();
+  const expiredIds: string[] = [];
+
+  dbUsers.forEach((u, index) => {
+    if (u.preferences === null || u.birthDate === null || u.gender === null) return;
+    if (u.subscriptionTier === 'free' && activeLimitedUserIds.has(u.id)) {
+      return; // Free tier user is locked to their active match
     }
+    const resTuple = locStrings ? locStrings[index] : null;
+    const raw = resTuple ? (resTuple[1] as string | null) : null;
+    if (raw !== null) {
+      const loc = JSON.parse(raw) as CachedLocation;
+      const location = { lat: loc.lat, lng: loc.lng };
+      activeUsersMap.set(u.id, location);
+      usersMap.set(u.id, {
+        id: u.id,
+        gender: u.gender,
+        age: ageFromBirthDate(u.birthDate, now),
+        tags: u.tags.map((t) => `${t.tagCategory}:${t.tagValue}`),
+        targetGender: u.preferences.targetGender,
+        ageMin: u.preferences.ageMin,
+        ageMax: u.preferences.ageMax,
+        location,
+        subscriptionTier: u.subscriptionTier,
+      });
+    } else {
+      expiredIds.push(u.id);
+    }
+  });
+
+  if (expiredIds.length > 0) {
+    void redis.zrem(GEO_KEY, ...expiredIds);
   }
+
+  const activeIds = Array.from(usersMap.keys());
+  if (activeIds.length < 2) return [];
+
+  // 3) Batch search nearby users with dynamic radius: VIP = 3000m, Others = 500m
+  const geoPipeline = redis.pipeline();
+  activeIds.forEach((id) => {
+    const user = usersMap.get(id)!;
+    const radius = user.subscriptionTier === 'vip' ? 3000 : MATCH_RADIUS_METERS;
+    geoPipeline.georadius(
+      GEO_KEY,
+      user.location.lng,
+      user.location.lat,
+      radius,
+      'm',
+    );
+  });
+  const geoResults = await geoPipeline.exec();
+
+  const pairs: Array<{ aId: string; bId: string }> = [];
+  const processedPairs = new Set<string>();
+
+  activeIds.forEach((aId, index) => {
+    const resTuple = geoResults ? geoResults[index] : null;
+    const nearby = resTuple ? (resTuple[1] as string[] | null) : null;
+    if (!nearby) return;
+
+    nearby.forEach((bId) => {
+      if (bId === aId) return;
+      if (!usersMap.has(bId)) return;
+
+      const pKey = pairKey(aId, bId);
+      if (processedPairs.has(pKey)) return;
+      if (blockedPairs.has(pKey)) return;
+      processedPairs.add(pKey);
+
+      const first = aId < bId ? aId : bId;
+      const second = aId < bId ? bId : aId;
+
+      pairs.push({ aId: first, bId: second });
+    });
+  });
+
   if (pairs.length === 0) return [];
 
-  const aiPairs: CompatibilityPair[] = pairs.map(({ a, b }) => ({
+  // 4) Filter out pairs that already have a 24h Lock in Redis
+  const lockPipeline = redis.pipeline();
+  pairs.forEach((p) => {
+    lockPipeline.exists(dedupKey(p.aId, p.bId));
+  });
+  const lockResults = await lockPipeline.exec();
+
+  const unlockedPairs: typeof pairs = [];
+  pairs.forEach((p, index) => {
+    const resTuple = lockResults ? lockResults[index] : null;
+    const locked = resTuple ? (resTuple[1] as number) : 0;
+    if (locked !== 1) {
+      unlockedPairs.push(p);
+    }
+  });
+
+  if (unlockedPairs.length === 0) return [];
+
+  // 5) Build eligible candidate list and check mutual preferences
+  const eligiblePairs: Array<{ a: ActiveUser; b: ActiveUser }> = [];
+  unlockedPairs.forEach((p) => {
+    const a = usersMap.get(p.aId);
+    const b = usersMap.get(p.bId);
+    if (!a || !b) return;
+    if (isMutuallyEligible(a, b)) {
+      eligiblePairs.push({ a, b });
+    }
+  });
+
+  if (eligiblePairs.length === 0) return [];
+
+  // 6) Batch call AI compatibility scoring engine
+  const aiPairs: CompatibilityPair[] = eligiblePairs.map(({ a, b }) => ({
     userA: toAiProfile(a),
     userB: toAiProfile(b),
   }));
   const results = await scoreCompatibilityBatch(aiPairs);
 
   const candidates: MatchCandidate[] = [];
-  for (let k = 0; k < pairs.length; k += 1) {
+  for (let k = 0; k < eligiblePairs.length; k += 1) {
     const result = results[k];
     if (result === undefined || !result.isMatchCandidate) continue;
-    const { a, b } = pairs[k];
-    // 24h 중복 알림 방지 락 (NX). 새로 획득한 경우에만 후보 확정.
+    const { a, b } = eligiblePairs[k];
+
     const acquired = await redis.set(
       dedupKey(a.id, b.id),
       '1',
@@ -113,12 +226,24 @@ export async function runMatchingRound(now: Date = new Date()): Promise<MatchCan
       'NX',
     );
     if (acquired === null) continue;
-    // 후보 영속화(match_requests) + 양쪽 익명 알림 (Step 5)
-    await createMatchFromCandidate({
-      userAId: a.id,
-      userBId: b.id,
-      commonTags: result.commonTags,
-    });
+
+    try {
+      await createMatchFromCandidate({
+        userAId: a.id,
+        userBId: b.id,
+        commonTags: result.commonTags,
+      });
+    } catch (error) {
+      await redis.del(dedupKey(a.id, b.id));
+      if (
+        error instanceof AppError &&
+        (error.code === 'FREE_DAILY_MATCH_LIMIT' ||
+          error.code === 'FREE_ACTIVE_MATCH_EXISTS')
+      ) {
+        continue;
+      }
+      throw error;
+    }
     candidates.push({
       userAId: a.id,
       userBId: b.id,
@@ -128,8 +253,8 @@ export async function runMatchingRound(now: Date = new Date()): Promise<MatchCan
   }
 
   logger.info('matching round complete', {
-    active: active.length,
-    evaluated: pairs.length,
+    active: activeIds.length,
+    evaluated: eligiblePairs.length,
     candidates: candidates.length,
   });
   return candidates;

@@ -4,7 +4,7 @@
 //    이를 "데이터 모델 차원"에서 강제하기 위해 클라이언트로 나가는 View 타입에는
 //    상대방의 response 필드를 아예 두지 않는다.
 
-import type { ProfileHint } from './user';
+import type { ProfileHint, ProfileTagGroups } from './user';
 
 export type MatchResponseChoice = 'pending' | 'like' | 'pass';
 
@@ -33,6 +33,9 @@ export interface RevealedProfile {
   name: string;
   profileImageUrl: string | null;
   commonTags: string[];
+  ageBand?: string;
+  region?: string;
+  tagsByCategory?: ProfileTagGroups;
 }
 
 /**

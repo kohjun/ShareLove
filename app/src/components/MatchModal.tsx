@@ -25,13 +25,18 @@ export function MatchModal({
   visible,
   revealed,
   onClose,
+  onStartChat,
 }: {
   visible: boolean;
   revealed: RevealedProfile | null;
   onClose: () => void;
+  onStartChat: () => void;
 }): JSX.Element {
   const name = revealed?.name ?? '상대';
   const initial = name.length > 0 ? name[0] : '?';
+  const meta = [revealed?.ageBand, revealed?.region].filter(
+    (item): item is string => item !== undefined,
+  );
 
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
@@ -50,6 +55,16 @@ export function MatchModal({
 
           <Text style={styles.name}>{name}</Text>
 
+          {meta.length > 0 && (
+            <View style={styles.metaRow}>
+              {meta.map((item) => (
+                <View key={item} style={styles.metaChip}>
+                  <Text style={styles.metaText}>{item}</Text>
+                </View>
+              ))}
+            </View>
+          )}
+
           {revealed !== null && revealed.commonTags.length > 0 && (
             <View style={styles.tags}>
               {revealed.commonTags.slice(0, 5).map((t) => (
@@ -61,7 +76,7 @@ export function MatchModal({
           )}
 
           <View style={styles.actions}>
-            <Pressable style={styles.cta} onPress={onClose}>
+            <Pressable style={styles.cta} onPress={onStartChat}>
               <Text style={styles.ctaText}>대화 시작하기</Text>
             </Pressable>
             <Pressable onPress={onClose} style={styles.ghostBtn}>
@@ -69,7 +84,6 @@ export function MatchModal({
             </Pressable>
           </View>
 
-          <Text style={styles.soon}>채팅은 곧 열려요 · Step 6</Text>
         </View>
       </LinearGradient>
     </Modal>
@@ -112,6 +126,14 @@ const styles = StyleSheet.create({
     zIndex: 2,
   },
   name: { color: colors.white, fontSize: 24, fontWeight: '800' },
+  metaRow: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: spacing.sm },
+  metaChip: {
+    backgroundColor: 'rgba(255,255,255,0.18)',
+    borderRadius: radius.pill,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+  },
+  metaText: { color: colors.white, fontSize: 12, fontWeight: '700' },
   tags: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, justifyContent: 'center' },
   tag: {
     backgroundColor: 'rgba(255,255,255,0.22)',
@@ -130,5 +152,4 @@ const styles = StyleSheet.create({
   ctaText: { color: colors.brand, fontSize: 16, fontWeight: '800' },
   ghostBtn: { paddingVertical: 12, alignItems: 'center' },
   ghost: { color: colors.white, fontSize: 15, fontWeight: '600' },
-  soon: { color: 'rgba(255,255,255,0.75)', fontSize: 12, marginTop: spacing.sm },
 });

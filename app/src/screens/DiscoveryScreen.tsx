@@ -1,12 +1,13 @@
 // 디스커버 — Tinder 스타일 스와이프 덱. 호감/패스 + 매칭 성사 리빌.
 
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import { useCallback, useRef, useState } from 'react';
+import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
-import type { RevealedProfile } from '@sharelove/shared';
+import { useFocusEffect, useNavigation, type NavigationProp } from '@react-navigation/native';
+import type { ProfileHint, RevealedProfile } from '@sharelove/shared';
 
 import { api } from '../api/endpoints';
 import { MatchModal } from '../components/MatchModal';
@@ -18,18 +19,25 @@ import {
   type SwipeDirection,
 } from '../components/SwipeCard';
 import { colors, gradients, radius, shadow, spacing } from '../theme/theme';
+import type { MainTabParamList } from '../navigation/types';
 
 interface DeckItem {
   matchId: string;
-  commonTags: string[];
+  hint: ProfileHint;
 }
 
 export function DiscoveryScreen(): JSX.Element {
+  const navigation = useNavigation<NavigationProp<MainTabParamList>>();
   const [deck, setDeck] = useState<DeckItem[]>([]);
   const [loading, setLoading] = useState(true);
-  const [modal, setModal] = useState<{ visible: boolean; revealed: RevealedProfile | null }>({
+  const [modal, setModal] = useState<{
+    visible: boolean;
+    revealed: RevealedProfile | null;
+    matchId: string | null;
+  }>({
     visible: false,
     revealed: null,
+    matchId: null,
   });
   const cardRef = useRef<SwipeCardHandle>(null);
 
@@ -40,15 +48,17 @@ export function DiscoveryScreen(): JSX.Element {
       setDeck(
         res.data
           .filter((m) => m.status === 'pending' && m.myResponse === 'pending')
-          .map((m) => ({ matchId: m.matchId, commonTags: m.hint.commonTags })),
+          .map((m) => ({ matchId: m.matchId, hint: m.hint })),
       );
     }
     setLoading(false);
   }, []);
 
-  useEffect(() => {
-    void load();
-  }, [load]);
+  useFocusEffect(
+    useCallback(() => {
+      void load();
+    }, [load]),
+  );
 
   const handleSwipe = useCallback(
     async (dir: SwipeDirection) => {
@@ -59,13 +69,40 @@ export function DiscoveryScreen(): JSX.Element {
         dir === 'like' ? Haptics.ImpactFeedbackStyle.Medium : Haptics.ImpactFeedbackStyle.Light,
       );
       const res = await api.respondMatch(card.matchId, dir);
+      if (!res.ok) {
+        Alert.alert('응답 저장 실패', res.error.message);
+        void load();
+        return;
+      }
       if (res.ok && res.data.status === 'matched' && res.data.revealedProfile !== undefined) {
         void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-        setModal({ visible: true, revealed: res.data.revealedProfile });
+        setModal({ visible: true, revealed: res.data.revealedProfile, matchId: card.matchId });
       }
     },
-    [deck],
+    [deck, load],
   );
+
+  const closeMatchModal = (): void => {
+    setModal({ visible: false, revealed: null, matchId: null });
+  };
+
+  const startChatFromModal = (): void => {
+    if (modal.revealed === null || modal.matchId === null) {
+      closeMatchModal();
+      return;
+    }
+
+    const { matchId, revealed } = modal;
+    closeMatchModal();
+    navigation.navigate('Matches', {
+      screen: 'Chat',
+      params: {
+        matchId,
+        name: revealed.name,
+        reportedUserId: revealed.userId,
+      },
+    });
+  };
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
@@ -88,7 +125,7 @@ export function DiscoveryScreen(): JSX.Element {
             <SwipeCard
               key={deck[0].matchId}
               ref={cardRef}
-              commonTags={deck[0].commonTags}
+              hint={deck[0].hint}
               onSwipe={handleSwipe}
             />
           </>
@@ -122,7 +159,8 @@ export function DiscoveryScreen(): JSX.Element {
       <MatchModal
         visible={modal.visible}
         revealed={modal.revealed}
-        onClose={() => setModal({ visible: false, revealed: null })}
+        onClose={closeMatchModal}
+        onStartChat={startChatFromModal}
       />
     </SafeAreaView>
   );
@@ -143,7 +181,7 @@ function Empty({ onRefresh }: { onRefresh: () => void }): JSX.Element {
   return (
     <View style={styles.empty}>
       <View style={styles.emptyOrb}>
-        <Ionicons name="sparkles-outline" size={34} color={colors.brand} />
+        <Ionicons name="flash-outline" size={34} color={colors.brand} />
       </View>
       <Text style={styles.emptyTitle}>아직 새로운 인연이 없어요</Text>
       <Text style={styles.emptySub}>

@@ -1,5 +1,3 @@
-// 프리미엄 스와이프 카드 — Tinder 시그니처 제스처(reanimated). 매칭 전 익명 "미스터리 카드".
-
 import { forwardRef, useCallback, useImperativeHandle } from 'react';
 import { Dimensions, StyleSheet, Text, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
@@ -14,16 +12,18 @@ import Animated, {
 } from 'react-native-reanimated';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
+import type { ProfileHint, TagCategory } from '@sharelove/shared';
 
 import { colors, gradients, radius, shadow, spacing } from '../theme/theme';
 
 export type SwipeDirection = 'like' | 'pass';
+
 export interface SwipeCardHandle {
   swipe: (dir: SwipeDirection) => void;
 }
 
 interface SwipeCardProps {
-  commonTags: string[];
+  hint: ProfileHint;
   onSwipe: (dir: SwipeDirection) => void;
 }
 
@@ -33,14 +33,22 @@ export const CARD_H = Math.min(SCREEN_H * 0.62, 560);
 const THRESHOLD = SCREEN_W * 0.26;
 const OUT_X = SCREEN_W * 1.5;
 
-const tagLabel = (t: string): string => (t.includes(':') ? t.split(':')[1] : t);
+const tagLabel = (tag: string): string => (tag.includes(':') ? tag.split(':')[1] : tag);
+const categoryLabels: Record<TagCategory, string> = {
+  food: '음식 취향',
+  hobby: '취미',
+  lifestyle: '라이프스타일',
+  mbti: '성향',
+};
 
 export const SwipeCard = forwardRef<SwipeCardHandle, SwipeCardProps>(function SwipeCard(
-  { commonTags, onSwipe },
+  { hint, onSwipe },
   ref,
 ) {
   const tx = useSharedValue(0);
   const ty = useSharedValue(0);
+  const meta = [hint.ageBand, hint.region].filter((item): item is string => item !== undefined);
+  const tagGroups = Object.entries(hint.tagsByCategory ?? {}) as Array<[TagCategory, string[]]>;
 
   const fling = useCallback(
     (dir: SwipeDirection) => {
@@ -101,7 +109,7 @@ export const SwipeCard = forwardRef<SwipeCardHandle, SwipeCardProps>(function Sw
           </Animated.View>
 
           <View style={styles.badge}>
-            <Ionicons name="sparkles" size={13} color={colors.gold} />
+            <Ionicons name="flash" size={13} color={colors.gold} />
             <Text style={styles.badgeText}>AI 추천</Text>
           </View>
 
@@ -109,19 +117,53 @@ export const SwipeCard = forwardRef<SwipeCardHandle, SwipeCardProps>(function Sw
             <View style={styles.orb}>
               <Ionicons name="heart" size={36} color={colors.white} />
             </View>
-            <Text style={styles.headline}>취향이 잘 맞는 분이{'\n'}근처에 있어요</Text>
-            <Text style={styles.sub}>매칭되면 프로필이 공개돼요</Text>
+            <Text style={styles.headline}>취향과 분위기가 맞는 사람</Text>
+            <Text style={styles.sub}>매칭되면 이름과 사진이 공개돼요</Text>
+            {meta.length > 0 && (
+              <View style={styles.metaRow}>
+                {meta.map((item) => (
+                  <View key={item} style={styles.metaChip}>
+                    <Text style={styles.metaText}>{item}</Text>
+                  </View>
+                ))}
+              </View>
+            )}
           </View>
 
           <View style={styles.tagsBlock}>
-            <Text style={styles.tagsLabel}>공통 관심사</Text>
-            <View style={styles.tags}>
-              {commonTags.slice(0, 6).map((t) => (
-                <View key={t} style={styles.tag}>
-                  <Text style={styles.tagText}>{tagLabel(t)}</Text>
+            {hint.commonTags.length > 0 && (
+              <>
+                <Text style={styles.tagsLabel}>공통 대화 주제</Text>
+                <View style={styles.tags}>
+                  {hint.commonTags.slice(0, 6).map((tag) => (
+                    <View key={tag} style={styles.tag}>
+                      <Text style={styles.tagText}>{tagLabel(tag)}</Text>
+                    </View>
+                  ))}
+                </View>
+              </>
+            )}
+
+            {tagGroups
+              .filter(([, values]) => values.length > 0)
+              .slice(0, 3)
+              .map(([category, values]) => (
+                <View key={category} style={styles.group}>
+                  <Text style={styles.groupLabel}>{categoryLabels[category]}</Text>
+                  <Text style={styles.groupText} numberOfLines={1}>
+                    {values.slice(0, 4).join(' · ')}
+                  </Text>
                 </View>
               ))}
-            </View>
+
+            {(hint.conversationStarters?.length ?? 0) > 0 && (
+              <View style={styles.starterBox}>
+                <Ionicons name="chatbubble-ellipses-outline" size={15} color={colors.white} />
+                <Text style={styles.starterText} numberOfLines={2}>
+                  {hint.conversationStarters?.[0]}
+                </Text>
+              </View>
+            )}
           </View>
         </LinearGradient>
       </Animated.View>
@@ -162,19 +204,27 @@ const styles = StyleSheet.create({
   },
   headline: {
     color: colors.white,
-    fontSize: 26,
+    fontSize: 25,
     fontWeight: '800',
     textAlign: 'center',
     letterSpacing: -0.4,
-    lineHeight: 32,
+    lineHeight: 31,
   },
   sub: { color: 'rgba(255,255,255,0.7)', fontSize: 14 },
+  metaRow: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: spacing.sm },
+  metaChip: {
+    backgroundColor: 'rgba(255,255,255,0.2)',
+    borderRadius: radius.pill,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+  },
+  metaText: { color: colors.white, fontSize: 12, fontWeight: '700' },
   tagsBlock: { gap: spacing.sm },
   tagsLabel: {
-    color: 'rgba(255,255,255,0.6)',
+    color: 'rgba(255,255,255,0.65)',
     fontSize: 12,
-    fontWeight: '700',
-    letterSpacing: 1,
+    fontWeight: '800',
+    letterSpacing: 0.8,
     textTransform: 'uppercase',
   },
   tags: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
@@ -184,7 +234,26 @@ const styles = StyleSheet.create({
     paddingHorizontal: 13,
     paddingVertical: 7,
   },
-  tagText: { color: colors.white, fontSize: 13, fontWeight: '600' },
+  tagText: { color: colors.white, fontSize: 13, fontWeight: '700' },
+  group: {
+    backgroundColor: 'rgba(255,255,255,0.13)',
+    borderRadius: radius.md,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    gap: 2,
+  },
+  groupLabel: { color: 'rgba(255,255,255,0.65)', fontSize: 11, fontWeight: '800' },
+  groupText: { color: colors.white, fontSize: 13, fontWeight: '600' },
+  starterBox: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 8,
+    backgroundColor: 'rgba(255,255,255,0.16)',
+    borderRadius: radius.md,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+  },
+  starterText: { flex: 1, color: colors.white, fontSize: 12, lineHeight: 17, fontWeight: '600' },
   stamp: {
     position: 'absolute',
     top: 28,

@@ -56,3 +56,26 @@ def test_compute_compatibility_tag_only_when_no_behavior() -> None:
     result = compute_compatibility(a, b)
     assert result.score == 1.0
     assert result.is_match_candidate is True
+
+def test_api_health() -> None:
+    from fastapi.testclient import TestClient
+    from app.main import app
+    client = TestClient(app)
+    res = client.get("/health")
+    assert res.status_code == 200
+    assert res.json() == {"status": "ok", "service": "sharelove-ai-engine"}
+
+def test_api_compatibility() -> None:
+    from fastapi.testclient import TestClient
+    from app.main import app
+    client = TestClient(app)
+    res = client.post("/compatibility", json={
+        "user_a": {"userId": "a", "tags": ["food:파스타"], "behaviorVector": []},
+        "user_b": {"userId": "b", "tags": ["food:파스타"], "behaviorVector": []}
+    })
+    assert res.status_code == 200
+    data = res.json()
+    assert data["score"] == 1.0
+    assert data["isMatchCandidate"] is True
+    assert "food:파스타" in data["commonTags"]
+

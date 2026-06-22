@@ -9,14 +9,50 @@ import {
 } from '@sharelove/shared';
 
 import { redis } from '../config/redis';
-import { filterWithinRadius } from '../utils/geo';
 
 const PREFIX = 'user:location:';
 const keyOf = (userId: string): string => `${PREFIX}${userId}`;
+const GEO_KEY = 'user:locations:geo';
+const TELEPORT_PREFIX = 'user:teleport:';
+const teleportKeyOf = (userId: string): string => `${TELEPORT_PREFIX}${userId}`;
+
+export async function getTeleportLocation(userId: string): Promise<GeoPoint | null> {
+  const raw = await redis.get(teleportKeyOf(userId));
+  if (raw === null) return null;
+  return JSON.parse(raw) as GeoPoint;
+}
+
+export async function teleportLocation(userId: string, point: GeoPoint): Promise<void> {
+  await redis.set(teleportKeyOf(userId), JSON.stringify(point), 'EX', 86400); // 24 hours TTL
+  // Update location immediately to apply teleport coordinates
+  await saveLocation(userId, point);
+}
+
+export async function cancelTeleport(userId: string): Promise<void> {
+  await redis.del(teleportKeyOf(userId));
+}
+
+export async function removeUserLocation(userId: string): Promise<void> {
+  await redis
+    .pipeline()
+    .del(keyOf(userId))
+    .del(teleportKeyOf(userId))
+    .zrem(GEO_KEY, userId)
+    .exec();
+}
 
 export async function saveLocation(userId: string, point: GeoPoint): Promise<void> {
-  const value: CachedLocation = { lat: point.lat, lng: point.lng, timestamp: Date.now() };
-  await redis.set(keyOf(userId), JSON.stringify(value), 'EX', LOCATION_TTL_SECONDS);
+  let targetPoint = point;
+  const teleport = await getTeleportLocation(userId);
+  if (teleport !== null) {
+    targetPoint = teleport;
+  }
+
+  const value: CachedLocation = { lat: targetPoint.lat, lng: targetPoint.lng, timestamp: Date.now() };
+  await redis.pipeline()
+    .set(keyOf(userId), JSON.stringify(value), 'EX', LOCATION_TTL_SECONDS)
+    .geoadd(GEO_KEY, targetPoint.lng, targetPoint.lat, userId)
+    .exec();
 }
 
 export async function getLocation(userId: string): Promise<CachedLocation | null> {
@@ -27,24 +63,31 @@ export async function getLocation(userId: string): Promise<CachedLocation | null
 
 /** 캐시에 살아있는(=TTL 미만) 모든 유저 위치 조회 (매칭 배치 잡에서도 사용) */
 export async function getAllLocations(): Promise<Array<{ userId: string; location: GeoPoint }>> {
-  const keys: string[] = [];
-  let cursor = '0';
-  do {
-    const [next, batch] = await redis.scan(cursor, 'MATCH', `${PREFIX}*`, 'COUNT', 200);
-    keys.push(...batch);
-    cursor = next;
-  } while (cursor !== '0');
-
+  const keys = await redis.zrange(GEO_KEY, 0, -1);
   if (keys.length === 0) return [];
 
-  const values = await redis.mget(keys);
+  const pipeline = redis.pipeline();
+  keys.forEach((k) => pipeline.get(keyOf(k)));
+  const locStrings = await pipeline.exec();
+
   const result: Array<{ userId: string; location: GeoPoint }> = [];
+  const expiredIds: string[] = [];
+
   keys.forEach((key, i) => {
-    const raw = values[i];
-    if (raw === null || raw === undefined) return; // 조회 사이 만료
-    const loc = JSON.parse(raw) as CachedLocation;
-    result.push({ userId: key.slice(PREFIX.length), location: { lat: loc.lat, lng: loc.lng } });
+    const resTuple = locStrings ? locStrings[i] : null;
+    const val = resTuple ? (resTuple[1] as string | null) : null;
+    if (val !== null) {
+      const loc = JSON.parse(val) as CachedLocation;
+      result.push({ userId: key, location: { lat: loc.lat, lng: loc.lng } });
+    } else {
+      expiredIds.push(key);
+    }
   });
+
+  if (expiredIds.length > 0) {
+    void redis.zrem(GEO_KEY, ...expiredIds);
+  }
+
   return result;
 }
 
@@ -56,6 +99,39 @@ export async function findNearbyUserIds(
   const self = await getLocation(userId);
   if (self === null) return [];
 
-  const others = (await getAllLocations()).filter((o) => o.userId !== userId);
-  return filterWithinRadius({ lat: self.lat, lng: self.lng }, others, radiusMeters);
+  const nearbyIds = (await redis.georadius(
+    GEO_KEY,
+    self.lng,
+    self.lat,
+    radiusMeters,
+    'm',
+  )) as string[];
+
+  const filteredIds = nearbyIds.filter((id) => id !== userId);
+  if (filteredIds.length === 0) return [];
+
+  const pipeline = redis.pipeline();
+  filteredIds.forEach((id) => {
+    pipeline.exists(keyOf(id));
+  });
+  const existResults = await pipeline.exec();
+
+  const activeIds: string[] = [];
+  const expiredIds: string[] = [];
+
+  filteredIds.forEach((id, index) => {
+    const resTuple = existResults ? existResults[index] : null;
+    const exists = resTuple ? (resTuple[1] as number) : 0;
+    if (exists === 1) {
+      activeIds.push(id);
+    } else {
+      expiredIds.push(id);
+    }
+  });
+
+  if (expiredIds.length > 0) {
+    void redis.zrem(GEO_KEY, ...expiredIds);
+  }
+
+  return activeIds;
 }
