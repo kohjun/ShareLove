@@ -14,7 +14,7 @@ export async function getWeatherSummary(lat: number, lng: number): Promise<strin
     const url =
       `https://api.openweathermap.org/data/2.5/weather?lat=${lat}&lon=${lng}` +
       `&appid=${env.OPENWEATHER_API_KEY}&units=metric&lang=kr`;
-    const res = await fetch(url);
+    const res = await fetch(url, { signal: AbortSignal.timeout(5_000) });
     if (!res.ok) return null;
     const data = (await res.json()) as OpenWeatherResponse;
     const description = data.weather?.[0]?.description ?? '';

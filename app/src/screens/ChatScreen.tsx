@@ -1,10 +1,11 @@
-// 채팅 — 프리미엄 메시지 UI (RTDB 실시간). 프리미엄: AI 대화 주제 + 데이트 장소 추천.
+// 서버 영속 채팅. 프리미엄: AI 대화 주제 + 데이트 장소 추천.
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Alert,
   FlatList,
   KeyboardAvoidingView,
+  Linking,
   Platform,
   Pressable,
   StyleSheet,
@@ -22,14 +23,13 @@ import { api } from '../api/endpoints';
 import { DateRecsModal } from '../components/DateRecsModal';
 import { useAuth } from '../context/AuthContext';
 import {
-  ensureRoom,
-  isFirebaseConfigured,
   sendMessage,
   subscribeMessages,
   type IncomingMessage,
 } from '../services/chat';
 import type { MatchesStackParamList } from '../navigation/types';
 import { colors, gradients, radius, spacing } from '../theme/theme';
+import { config } from '../config/env';
 
 type Props = NativeStackScreenProps<MatchesStackParamList, 'Chat'>;
 
@@ -65,9 +65,12 @@ function Bubble({ mine, text }: { mine: boolean; text: string }): JSX.Element {
 
 export function ChatScreen({ route, navigation }: Props): JSX.Element {
   const { matchId, name, reportedUserId } = route.params;
-  const { user } = useAuth();
+  const { user, setUser } = useAuth();
   const myId = user?.id ?? '';
-  const isPremium = user?.subscriptionTier === 'premium';
+  const isPremium = user?.subscriptionTier === 'premium' || user?.subscriptionTier === 'vip';
+
+  const flatListRef = useRef<FlatList>(null);
+  const sendingRef = useRef(false);
 
   const [messages, setMessages] = useState<IncomingMessage[]>([]);
   const [text, setText] = useState('');
@@ -80,13 +83,74 @@ export function ChatScreen({ route, navigation }: Props): JSX.Element {
   });
 
   useEffect(() => {
-    if (!isFirebaseConfigured) return undefined;
-    void ensureRoom(matchId, { userA: myId, userB: '', createdAt: Date.now(), status: 'active' });
     const unsub = subscribeMessages(matchId, (m) => {
       setMessages((prev) => (prev.some((x) => x.id === m.id) ? prev : [...prev, m]));
     });
     return unsub;
   }, [matchId, myId]);
+
+  // 실시간 AI 대화 조력자 (새 대화 메시지가 수신되면 Claude 기반 추천 답변 생성)
+  useEffect(() => {
+    if (
+      !isPremium ||
+      messages.length === 0 ||
+      user?.aiConsentVersion !== config.aiConsentVersion
+    ) {
+      return undefined;
+    }
+
+    const fetchAssistantRecs = async (): Promise<void> => {
+      const res = await api.getChatAssistantRecommendations(matchId);
+      if (res.ok) {
+        setTopics(res.data.recommendations);
+      }
+    };
+
+    const timer = setTimeout(() => {
+      void fetchAssistantRecs();
+    }, 800); // 연속 수신 시 API 호출 과부하 방지를 위한 디바운스
+
+    return () => clearTimeout(timer);
+  }, [messages, isPremium, matchId, user?.aiConsentVersion]);
+
+  const ensureAiConsent = async (): Promise<boolean> => {
+    if (user?.aiConsentVersion === config.aiConsentVersion) return true;
+
+    return new Promise((resolve) => {
+      Alert.alert(
+        '외부 AI 데이터 사용 동의',
+        'ShareLove는 대화 주제, 데이트 장소, 답변 추천을 위해 공통 관심사, 지역·날씨, 최근 채팅 최대 20개를 Anthropic Claude에 전송할 수 있습니다. 전화번호와 프로필 사진은 전송하지 않습니다. 동의는 선택이며 프로필에서 언제든 철회할 수 있습니다.',
+        [
+          { text: '취소', style: 'cancel', onPress: () => resolve(false) },
+          {
+            text: '처리방침 보기',
+            onPress: () => {
+              if (config.legal.privacyUrl.length > 0) {
+                void Linking.openURL(config.legal.privacyUrl);
+              }
+              resolve(false);
+            },
+          },
+          {
+            text: '동의하고 사용',
+            onPress: () => {
+              void (async () => {
+                const res = await api.setAiConsent(true, config.aiConsentVersion);
+                if (!res.ok) {
+                  Alert.alert('동의 저장 실패', res.error.message);
+                  resolve(false);
+                  return;
+                }
+                setUser(res.data);
+                resolve(true);
+              })();
+            },
+          },
+        ],
+        { cancelable: true, onDismiss: () => resolve(false) },
+      );
+    });
+  };
 
   const onReport = (): void => {
     if (reportedUserId.length === 0) return;
@@ -106,24 +170,91 @@ export function ChatScreen({ route, navigation }: Props): JSX.Element {
     ]);
   };
 
+  const onLeave = (): void => {
+    Alert.alert(
+      '채팅방 나가기',
+      '채팅방을 나가면 매칭이 종료되어 더 이상 대화할 수 없고 목록에서 사라집니다. 안전 및 분쟁 대응을 위한 기록은 개인정보처리방침에 따라 보관될 수 있습니다.',
+      [
+        { text: '취소', style: 'cancel' },
+        {
+          text: '네, 나가기',
+          style: 'destructive',
+          onPress: () => {
+            void api.leaveMatch(matchId).then((res) => {
+              if (res.ok) {
+                navigation.goBack();
+              } else {
+                Alert.alert('오류', '채팅방 나가기에 실패했어요.');
+              }
+            });
+          },
+        },
+      ],
+    );
+  };
+
+  const onBlock = (): void => {
+    if (reportedUserId.length === 0) return;
+    Alert.alert('사용자 차단', '차단하면 이 매칭이 종료되고 서로 다시 추천되지 않습니다.', [
+      { text: '취소', style: 'cancel' },
+      {
+        text: '차단',
+        style: 'destructive',
+        onPress: () => {
+          void api.blockUser(reportedUserId).then((res) => {
+            if (res.ok) {
+              navigation.goBack();
+            } else {
+              Alert.alert('차단 실패', res.error.message);
+            }
+          });
+        },
+      },
+    ]);
+  };
+
   useEffect(() => {
     navigation.setOptions({
       headerRight: () => (
-        <Pressable onPress={onReport} hitSlop={10}>
-          <Ionicons name="flag-outline" size={20} color={colors.muted} />
-        </Pressable>
+        <View style={{ flexDirection: 'row', gap: 16, alignItems: 'center' }}>
+          <Pressable onPress={onLeave} hitSlop={10}>
+            <Ionicons name="exit-outline" size={22} color={colors.muted} />
+          </Pressable>
+          {reportedUserId.length > 0 && (
+            <>
+              <Pressable onPress={onBlock} hitSlop={10}>
+                <Ionicons name="ban-outline" size={20} color={colors.muted} />
+              </Pressable>
+              <Pressable onPress={onReport} hitSlop={10}>
+                <Ionicons name="flag-outline" size={20} color={colors.muted} />
+              </Pressable>
+            </>
+          )}
+        </View>
       ),
     });
-  }, [navigation, reportedUserId]);
+  }, [navigation, reportedUserId, matchId]);
 
-  const onSend = async (): Promise<void> => {
-    const trimmed = text.trim();
-    if (trimmed.length === 0) return;
+  const onSend = async (overrideText?: string): Promise<void> => {
+    const trimmed = (overrideText ?? text).trim();
+    if (trimmed.length === 0 || sendingRef.current) return;
+    sendingRef.current = true;
     setText('');
-    await sendMessage(matchId, myId, trimmed);
+    try {
+      await sendMessage(matchId, trimmed);
+    } catch (error) {
+      setText(trimmed);
+      Alert.alert(
+        '메시지 전송 실패',
+        error instanceof Error ? error.message : '잠시 후 다시 시도해 주세요.',
+      );
+    } finally {
+      sendingRef.current = false;
+    }
   };
 
   const onTopics = async (): Promise<void> => {
+    if (!(await ensureAiConsent())) return;
     setLoadingTopics(true);
     const res = await api.getTopics(matchId);
     setLoadingTopics(false);
@@ -131,25 +262,11 @@ export function ChatScreen({ route, navigation }: Props): JSX.Element {
   };
 
   const onDateRecs = async (): Promise<void> => {
+    if (!(await ensureAiConsent())) return;
     setDateModal({ visible: true, items: [], loading: true });
     const res = await api.getDateRecommendations(matchId);
     setDateModal({ visible: true, items: res.ok ? res.data.items : [], loading: false });
   };
-
-  if (!isFirebaseConfigured) {
-    return (
-      <SafeAreaView style={styles.safe} edges={['bottom']}>
-        <View style={styles.notice}>
-          <Ionicons name="chatbubbles-outline" size={40} color={colors.faint} />
-          <Text style={styles.noticeTitle}>채팅 준비 중</Text>
-          <Text style={styles.noticeSub}>
-            실시간 채팅을 사용하려면 Firebase(RTDB) 설정이 필요해요.{'\n'}
-            .env 의 EXPO_PUBLIC_FIREBASE_* 를 채우면 활성화됩니다.
-          </Text>
-        </View>
-      </SafeAreaView>
-    );
-  }
 
   return (
     <SafeAreaView style={styles.safe} edges={['bottom']}>
@@ -159,22 +276,30 @@ export function ChatScreen({ route, navigation }: Props): JSX.Element {
         keyboardVerticalOffset={92}
       >
         <FlatList
+          ref={flatListRef}
           style={styles.flex}
           contentContainerStyle={styles.listContent}
-          data={[...messages].reverse()}
-          inverted
+          data={messages}
           keyExtractor={(m) => m.id}
           renderItem={({ item }) => <Bubble mine={item.senderId === myId} text={item.text} />}
           ListEmptyComponent={
-            <Text style={styles.empty}>{name} 님과 매칭됐어요!{'\n'}먼저 인사를 건네보세요 👋</Text>
+            <Text style={styles.empty}>
+              {name} 님과 매칭됐어요!{'\n'}먼저 인사를 건네보세요 👋
+            </Text>
           }
+          onContentSizeChange={() => {
+            flatListRef.current?.scrollToEnd({ animated: true });
+          }}
+          onLayout={() => {
+            flatListRef.current?.scrollToEnd({ animated: false });
+          }}
         />
 
         {isPremium && (
           <View style={styles.premiumBar}>
             <View style={styles.premiumBtnRow}>
               <Pressable style={styles.premiumBtn} onPress={() => void onTopics()} disabled={loadingTopics}>
-                <Ionicons name="sparkles" size={14} color={colors.brand} />
+                <Ionicons name="flash" size={14} color={colors.brand} />
                 <Text style={styles.premiumBtnText}>
                   {loadingTopics ? '주제 찾는 중…' : 'AI 대화 주제'}
                 </Text>
@@ -209,11 +334,22 @@ export function ChatScreen({ route, navigation }: Props): JSX.Element {
             style={styles.input}
             value={text}
             onChangeText={setText}
+            onSubmitEditing={({ nativeEvent }) => void onSend(nativeEvent.text)}
             placeholder="메시지 보내기"
             placeholderTextColor={colors.muted}
+            returnKeyType="send"
+            submitBehavior="submit"
             multiline
           />
-          <Pressable onPress={() => void onSend()} disabled={text.trim().length === 0}>
+          <Pressable
+            accessibilityLabel="send-message"
+            accessibilityRole="button"
+            hitSlop={8}
+            style={styles.sendPressable}
+            testID="send-message-button"
+            onPress={() => void onSend()}
+            disabled={text.trim().length === 0}
+          >
             <LinearGradient
               colors={text.trim().length === 0 ? ['#F3C6D3', '#F0B6C8'] : gradients.brand}
               start={{ x: 0, y: 0 }}
@@ -252,7 +388,6 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     color: colors.muted,
     lineHeight: 22,
-    transform: [{ scaleY: -1 }],
     marginTop: spacing.xxl,
   },
   premiumBar: { paddingHorizontal: spacing.lg, paddingBottom: spacing.sm, gap: spacing.sm },
@@ -298,8 +433,6 @@ const styles = StyleSheet.create({
     color: colors.ink,
     maxHeight: 120,
   },
+  sendPressable: { width: 44, height: 44, borderRadius: 22 },
   sendBtn: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
-  notice: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: spacing.md, padding: spacing.xl },
-  noticeTitle: { fontSize: 20, fontWeight: '800', color: colors.ink },
-  noticeSub: { fontSize: 14, color: colors.muted, textAlign: 'center', lineHeight: 20 },
 });

@@ -1,10 +1,11 @@
 // 매칭 목록 — 성사된 상대 카드. 채팅은 Step 6.
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
+import { useFocusEffect } from '@react-navigation/native';
 import type { MatchStateView } from '@sharelove/shared';
 
 import { api } from '../api/endpoints';
@@ -26,9 +27,11 @@ export function MatchesScreen({ navigation }: Props): JSX.Element {
     setLoading(false);
   }, []);
 
-  useEffect(() => {
-    void load();
-  }, [load]);
+  useFocusEffect(
+    useCallback(() => {
+      void load();
+    }, [load]),
+  );
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
@@ -45,6 +48,9 @@ export function MatchesScreen({ navigation }: Props): JSX.Element {
           {matches.map((m) => {
             const name = m.revealedProfile?.name ?? '상대';
             const photo = m.revealedProfile?.profileImageUrl ?? null;
+            const meta = [m.revealedProfile?.ageBand, m.revealedProfile?.region]
+              .filter((item): item is string => item !== undefined)
+              .join(' · ');
             return (
               <Pressable
                 key={m.matchId}
@@ -66,6 +72,11 @@ export function MatchesScreen({ navigation }: Props): JSX.Element {
                 </View>
                 <View style={styles.rowBody}>
                   <Text style={styles.name}>{name}</Text>
+                  {meta.length > 0 && (
+                    <Text style={styles.meta} numberOfLines={1}>
+                      {meta}
+                    </Text>
+                  )}
                   <Text style={styles.tags} numberOfLines={1}>
                     {(m.revealedProfile?.commonTags ?? m.hint.commonTags).map(tagLabel).join(' · ')}
                   </Text>
@@ -117,6 +128,7 @@ const styles = StyleSheet.create({
   avatarInitial: { color: colors.white, fontSize: 22, fontWeight: '800' },
   rowBody: { flex: 1, gap: 3 },
   name: { fontSize: 17, fontWeight: '700', color: colors.ink },
+  meta: { fontSize: 12, color: colors.inkSoft, fontWeight: '600' },
   tags: { fontSize: 13, color: colors.muted },
   soon: {
     backgroundColor: colors.surfaceAlt,

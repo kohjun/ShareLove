@@ -12,6 +12,10 @@ export interface ChatMessage {
   type: ChatMessageType;
 }
 
+export interface ChatMessageView extends ChatMessage {
+  id: string;
+}
+
 export interface ChatRoomMeta {
   userA: string;
   userB: string;

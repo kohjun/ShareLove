@@ -139,8 +139,9 @@ function fallback(ctx: DateContext): DateRecommendation[] {
 
 export async function generateDateRecommendations(
   ctx: DateContext,
+  allowExternalAi = false,
 ): Promise<DateRecommendationCard[]> {
-  const recs = isClaudeConfigured ? await tryClaude(ctx) : null;
+  const recs = allowExternalAi && isClaudeConfigured ? await tryClaude(ctx) : null;
   const base = (recs ?? fallback(ctx)).slice(0, 3);
   return base.map((r) => ({ ...r, ...buildDeeplinks(r.mapQuery) }));
 }

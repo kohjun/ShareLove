@@ -8,13 +8,18 @@ import { env } from '../config/env';
 export const isClaudeConfigured =
   typeof env.ANTHROPIC_API_KEY === 'string' && env.ANTHROPIC_API_KEY.length > 0;
 
-/** 비용/지연이 부담되면 'claude-sonnet-4-6' 또는 'claude-haiku-4-5' 로 교체 가능 (고볼륨 경로) */
-export const CLAUDE_MODEL = 'claude-opus-4-8';
+/** 고볼륨 대화 추천에는 고정된 Haiku 4.5 스냅샷을 기본 사용한다. */
+export const CLAUDE_MODEL = env.CLAUDE_MODEL;
 
 let cached: Anthropic | null = null;
 
 export function getClaude(): Anthropic | null {
   if (!isClaudeConfigured) return null;
-  if (cached === null) cached = new Anthropic(); // ANTHROPIC_API_KEY 자동 사용
+  if (cached === null) {
+    cached = new Anthropic({
+      timeout: 15_000,
+      maxRetries: 1,
+    });
+  }
   return cached;
 }
